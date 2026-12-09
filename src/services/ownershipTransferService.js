@@ -587,12 +587,16 @@ async function cancelPendingForOrganization(organizationId) {
   });
 }
 
-async function listTransfersAdmin({ page = 1, limit = 20, status, search }) {
+async function listTransfersAdmin({ page = 1, limit = 20, status, search, organizationId }) {
   const skip = (page - 1) * limit;
   const where = {};
 
   if (status) {
     where.status = status;
+  }
+
+  if (organizationId) {
+    where.organizationId = organizationId;
   }
 
   if (search && search.trim()) {

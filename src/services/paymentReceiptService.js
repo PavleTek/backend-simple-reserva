@@ -238,10 +238,130 @@ async function listReceipts(filters = {}, pagination = {}) {
   return paginatedResponse(receipts, total, page, limit);
 }
 
+function startOfUtcDay(d) {
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 0, 0, 0, 0));
+}
+
+function endOfUtcDay(d) {
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 23, 59, 59, 999));
+}
+
+function monthKeyFromDate(d) {
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+  return `${y}-${m}`;
+}
+
+function eachMonthKeys(from, to) {
+  const keys = [];
+  const cursor = new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth(), 1));
+  const end = new Date(Date.UTC(to.getUTCFullYear(), to.getUTCMonth(), 1));
+  while (cursor <= end) {
+    keys.push(monthKeyFromDate(cursor));
+    cursor.setUTCMonth(cursor.getUTCMonth() + 1);
+  }
+  return keys;
+}
+
+/**
+ * Aggregates approved payment income by month for the admin Facturación hub.
+ * Primary series is scoped to `currency` (default CLP); byCurrency lists all currencies in range.
+ */
+async function getPaymentIncome(filters = {}) {
+  const currency = (filters.currency || 'CLP').toUpperCase();
+  const now = new Date();
+  const from = filters.dateFrom
+    ? startOfUtcDay(new Date(filters.dateFrom))
+    : new Date(Date.UTC(now.getUTCFullYear(), 0, 1, 0, 0, 0, 0));
+  const to = filters.dateTo
+    ? endOfUtcDay(new Date(filters.dateTo))
+    : endOfUtcDay(now);
+
+  const where = {
+    paymentDate: { gte: from, lte: to },
+    mercadopagoStatus: 'approved',
+  };
+
+  const [receipts, activeSubscriptions] = await Promise.all([
+    prisma.paymentReceipt.findMany({
+      where,
+      select: { amount: true, currency: true, paymentDate: true },
+    }),
+    prisma.subscription.count({ where: { isActiveSubscription: true } }),
+  ]);
+
+  const byCurrencyMap = new Map();
+  const byMonthMap = new Map();
+
+  for (const r of receipts) {
+    const cur = (r.currency || 'CLP').toUpperCase();
+    const amount = Number(r.amount) || 0;
+    const month = monthKeyFromDate(new Date(r.paymentDate));
+
+    const curAgg = byCurrencyMap.get(cur) || { currency: cur, amount: 0, receiptCount: 0 };
+    curAgg.amount += amount;
+    curAgg.receiptCount += 1;
+    byCurrencyMap.set(cur, curAgg);
+
+    if (cur === currency) {
+      const monthAgg = byMonthMap.get(month) || { month, amount: 0, receiptCount: 0 };
+      monthAgg.amount += amount;
+      monthAgg.receiptCount += 1;
+      byMonthMap.set(month, monthAgg);
+    }
+  }
+
+  const byMonth = eachMonthKeys(from, to).map((month) => {
+    const row = byMonthMap.get(month);
+    return {
+      month,
+      amount: row ? Math.round(row.amount * 100) / 100 : 0,
+      receiptCount: row ? row.receiptCount : 0,
+    };
+  });
+
+  const totals = byMonth.reduce(
+    (acc, row) => {
+      acc.amount += row.amount;
+      acc.receiptCount += row.receiptCount;
+      return acc;
+    },
+    { amount: 0, receiptCount: 0 },
+  );
+  totals.amount = Math.round(totals.amount * 100) / 100;
+
+  const currentMonthKey = monthKeyFromDate(now);
+  const currentMonthRow = byMonthMap.get(currentMonthKey);
+  const currentMonth = {
+    month: currentMonthKey,
+    amount: currentMonthRow ? Math.round(currentMonthRow.amount * 100) / 100 : 0,
+    receiptCount: currentMonthRow ? currentMonthRow.receiptCount : 0,
+  };
+
+  const byCurrency = [...byCurrencyMap.values()]
+    .map((row) => ({
+      currency: row.currency,
+      amount: Math.round(row.amount * 100) / 100,
+      receiptCount: row.receiptCount,
+    }))
+    .sort((a, b) => b.amount - a.amount);
+
+  return {
+    currency,
+    period: { from: from.toISOString(), to: to.toISOString() },
+    totals,
+    currentMonth,
+    byMonth,
+    byCurrency,
+    activeSubscriptions,
+  };
+}
+
 module.exports = {
   createReceiptFromMPPayment,
   createReceiptFromFlowPayment,
   markLegalReceiptSent,
   markLegalReceiptUnsent,
   listReceipts,
+  getPaymentIncome,
 };

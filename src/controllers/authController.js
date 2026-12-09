@@ -194,32 +194,18 @@ const login = async (req, res) => {
 
     const userWithoutPassword = stripUser(user, now.toISOString());
 
-    const config = await prisma.configuration.findFirst();
-    const system2FAEnabled = config?.twoFactorEnabled || false;
-    const requires2FA = system2FAEnabled || user.userEnabledTwoFactor;
+    // 2FA is per-account only: required solely when this user has enabled it.
+    const userHas2FA = !!(user.twoFactorSecret && user.twoFactorEnabled);
 
-    if (requires2FA) {
-      const userHas2FA = user.twoFactorSecret && user.twoFactorEnabled;
-
-      if (userHas2FA) {
-        console.log('[AUTH] Login: 2FA verification required for', user.email);
-        const tempToken = generateTempToken(userWithoutPassword);
-        res.status(200).json({
-          message: 'Se requiere verificación 2FA',
-          requiresTwoFactor: true,
-          tempToken
-        });
-        return;
-      } else {
-        console.log('[AUTH] Login: 2FA setup required for', user.email);
-        const tempToken = generateTempToken(userWithoutPassword);
-        res.status(200).json({
-          message: 'Se requiere configuración de 2FA',
-          requiresTwoFactorSetup: true,
-          tempToken
-        });
-        return;
-      }
+    if (userHas2FA) {
+      console.log('[AUTH] Login: 2FA verification required for', user.email);
+      const tempToken = generateTempToken(userWithoutPassword);
+      res.status(200).json({
+        message: 'Se requiere verificación 2FA',
+        requiresTwoFactor: true,
+        tempToken
+      });
+      return;
     }
 
     const token = generateToken(userWithoutPassword);
@@ -1002,16 +988,6 @@ const disableTwoFactor = async (req, res) => {
   try {
     const userId = req.user.id;
 
-    const config = await prisma.configuration.findFirst();
-    const system2FAEnabled = config?.twoFactorEnabled || false;
-
-    if (system2FAEnabled) {
-      res.status(400).json({
-        error: 'No se puede desactivar 2FA. Está habilitado a nivel del sistema para todos los usuarios.'
-      });
-      return;
-    }
-
     await prisma.user.update({
       where: { id: userId },
       data: {
@@ -1048,14 +1024,11 @@ const getTwoFactorStatus = async (req, res) => {
       return;
     }
 
-    const config = await prisma.configuration.findFirst();
-    const system2FAEnabled = config?.twoFactorEnabled || false;
-
     res.status(200).json({
       message: 'Estado de 2FA obtenido correctamente',
       enabled: user.twoFactorEnabled && !!user.twoFactorSecret,
       userEnabled: user.userEnabledTwoFactor,
-      systemEnabled: system2FAEnabled
+      systemEnabled: false
     });
   } catch (error) {
     console.error('Get 2FA status error:', error);

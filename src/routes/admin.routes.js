@@ -191,8 +191,9 @@ router.delete('/restaurants/:id/logo', async (req, res, next) => {
  */
 router.get('/organizations', async (req, res, next) => {
   try {
-    const { search, includeDeleted, includeHidden } = req.query;
+    const { search, includeDeleted, includeHidden, sortOrder } = req.query;
     const { page, limit, skip } = parsePagination(req.query);
+    const createdAtOrder = sortOrder === 'asc' ? 'asc' : 'desc';
 
     const deletedFilter = includeDeleted === 'true' ? {} : { isDeleted: false };
     const hiddenFilter = includeHidden === 'true' ? {} : { hidden: false };
@@ -217,11 +218,16 @@ router.get('/organizations', async (req, res, next) => {
         where,
         skip,
         take: limit,
-        orderBy: { createdAt: 'desc' },
+        orderBy: { createdAt: createdAtOrder },
         include: {
           owner: { select: { id: true, email: true, name: true, lastName: true } },
           plan: { select: { id: true, name: true } },
           customPlan: { select: { id: true, name: true } },
+          restaurants: {
+            where: { isDeleted: false },
+            select: { id: true, name: true, slug: true },
+            orderBy: { name: 'asc' },
+          },
           _count: { select: { restaurants: true, managers: true, subscriptions: true } },
         },
       }),
@@ -270,10 +276,15 @@ router.get('/organizations/:id', async (req, res, next) => {
         },
         managers: {
           include: {
-            user: { select: { id: true, email: true, name: true, lastName: true } },
+            user: { select: { id: true, email: true, name: true, lastName: true, role: true, createdAt: true } },
             restaurantAssignments: {
               include: { restaurant: { select: { id: true, name: true } } },
             },
+          },
+        },
+        hosts: {
+          include: {
+            user: { select: { id: true, email: true, name: true, lastName: true, role: true, createdAt: true } },
           },
         },
         restaurants: {
@@ -780,6 +791,26 @@ router.patch('/organizations/:id/hidden', async (req, res, next) => {
 
     res.json(updated);
   } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * DELETE /admin/organizations/:id
+ * Soft-delete an organization (and its restaurants). Users are kept.
+ */
+router.delete('/organizations/:id', async (req, res, next) => {
+  try {
+    const { softDeleteOrganizationAsAdmin } = require('../services/organizationDeletionService');
+    const result = await softDeleteOrganizationAsAdmin(req.params.id);
+    res.json(result);
+  } catch (error) {
+    if (error.statusCode === 404) {
+      return next(new NotFoundError(error.message));
+    }
+    if (error.statusCode === 400) {
+      return next(new ValidationError(error.message));
+    }
     next(error);
   }
 });
@@ -1603,6 +1634,16 @@ router.post('/subscriptions/:id/activate-from-preapproval', async (req, res, nex
 });
 
 // ─── Payment Receipts ─────────────────────────────────────────────
+
+router.get('/payment-income', async (req, res, next) => {
+  try {
+    const { dateFrom, dateTo, currency } = req.query;
+    const result = await paymentReceiptService.getPaymentIncome({ dateFrom, dateTo, currency });
+    res.json(result);
+  } catch (error) {
+    next(error);
+  }
+});
 
 router.get('/payment-receipts', async (req, res, next) => {
   try {
@@ -2940,7 +2981,14 @@ router.get('/ownership-transfers', async (req, res, next) => {
     const limit = Math.min(100, Math.max(1, parseInt(String(req.query.limit || '20'), 10) || 20));
     const status = req.query.status ? String(req.query.status) : undefined;
     const search = req.query.search ? String(req.query.search) : undefined;
-    const result = await ownershipTransferService.listTransfersAdmin({ page, limit, status, search });
+    const organizationId = req.query.organizationId ? String(req.query.organizationId) : undefined;
+    const result = await ownershipTransferService.listTransfersAdmin({
+      page,
+      limit,
+      status,
+      search,
+      organizationId,
+    });
     res.json(result);
   } catch (error) {
     next(error);
