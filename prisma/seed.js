@@ -36,13 +36,38 @@ async function main() {
 
   const passwordHash = await bcrypt.hash('asdf', 12);
 
-  // 0. Seed Plan (basico, profesional, premium)
+  // 0. Seed Plan — plan-estandar es el único plan público; los históricos quedan archivados.
   const plans = [
+    {
+      productSKU: 'plan-estandar',
+      name: 'Estándar',
+      description: '1 local con agenda completa para tu operación diaria',
+      isDefault: true,
+      archived: false,
+      maxRestaurants: 1,
+      maxZonesPerRestaurant: 30,
+      maxTables: 300,
+      maxTeamMembers: 5,
+      whatsappFeatures: false,
+      googleReserveIntegration: true,
+      multipleMenu: true,
+      priceCLP: 39990,
+      priceUSD: 44.99,
+      priceEUR: 41.99,
+      prioritySupport: false,
+      postVisitFeedback: true,
+      activitiesModule: false,
+      billingFrequency: 1,
+      billingFrequencyType: 'months',
+      freeTrialLength: 14,
+      freeTrialLengthUnit: 'days',
+    },
     {
       productSKU: 'plan-basico',
       name: 'Básico',
       description: '1 local, ideal para empezar',
-      isDefault: true,
+      isDefault: false,
+      archived: true,
       maxRestaurants: 1,
       maxZonesPerRestaurant: 3,
       maxTables: 15,
@@ -65,7 +90,8 @@ async function main() {
       productSKU: 'plan-profesional',
       name: 'Profesional',
       description: 'Para quienes tienen más de un local (hasta 3 locales)',
-      isDefault: true,
+      isDefault: false,
+      archived: true,
       maxRestaurants: 3,
       maxZonesPerRestaurant: null,
       maxTables: null,
@@ -86,7 +112,8 @@ async function main() {
       productSKU: 'plan-premium',
       name: 'Premium',
       description: 'Hasta 20 locales para cadenas',
-      isDefault: true,
+      isDefault: false,
+      archived: true,
       maxRestaurants: 20,
       maxZonesPerRestaurant: null,
       maxTables: null,
@@ -183,7 +210,7 @@ async function main() {
       create: {
         name: o.orgName,
         ownerId: user.id,
-        planId: planMap['plan-basico'].id,
+        planId: planMap['plan-estandar'].id,
         trialEndsAt: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000),
       },
       update: { name: o.orgName },
@@ -198,7 +225,7 @@ async function main() {
       await prisma.subscription.create({
         data: {
           organizationId: org.id,
-          planId: planMap['plan-basico'].id,
+          planId: planMap['plan-estandar'].id,
           status: 'trial',
         }
       });

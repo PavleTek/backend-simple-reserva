@@ -971,7 +971,7 @@ router.get('/plans', async (req, res, next) => {
 router.post('/plans', async (req, res, next) => {
   try {
     const allowed = [
-      'productSKU', 'name', 'description', 'type', 'isDefault',
+      'productSKU', 'name', 'description', 'type', 'isDefault', 'archived',
       'maxRestaurants', 'maxZonesPerRestaurant', 'maxTables', 'maxTeamMembers',
       'whatsappFeatures', 'googleReserveIntegration', 'multipleMenu', 'prioritySupport',
       'postVisitFeedback', 'activitiesModule',
@@ -1017,7 +1017,7 @@ router.patch('/plans/:id', async (req, res, next) => {
     if (!existing) throw new NotFoundError('Plan no encontrado');
 
     const allowed = [
-      'name', 'description', 'type', 'isDefault',
+      'name', 'description', 'type', 'isDefault', 'archived',
       'maxRestaurants', 'maxZonesPerRestaurant', 'maxTables', 'maxTeamMembers',
       'whatsappFeatures', 'googleReserveIntegration', 'multipleMenu', 'prioritySupport',
       'postVisitFeedback', 'activitiesModule',
@@ -1355,6 +1355,101 @@ router.get('/subscriptions', async (req, res, next) => {
   }
 });
 
+/**
+ * POST /admin/subscriptions/:id/cancel
+ * Cancela cobros futuros en Flow/MP y mantiene acceso hasta fin del periodo pagado.
+ * Mismo modelo que POST /billing/cancel del dueño (status=cancelled, acceso hasta periodEnd).
+ */
+router.post('/subscriptions/:id/cancel', async (req, res, next) => {
+  try {
+    const existing = await prisma.subscription.findUnique({
+      where: { id: req.params.id },
+      include: { plan: true, organization: { select: { id: true, name: true } } },
+    });
+    if (!existing) throw new NotFoundError('Suscripción no encontrada');
+
+    if (!existing.isActiveSubscription) {
+      return res.status(400).json({ error: 'La suscripción ya no tiene acceso activo.' });
+    }
+    if (existing.status !== 'active' && existing.status !== 'grace') {
+      return res.status(400).json({
+        error: 'Solo se pueden cancelar suscripciones activas o en periodo de gracia.',
+      });
+    }
+
+    const periodEnd = existing.currentPeriodEnd ?? computePeriodEnd(existing.startDate, existing.plan);
+    if (!periodEnd) {
+      return res.status(500).json({ error: 'No se pudo calcular el fin del periodo.' });
+    }
+
+    const preapprovalId = existing.mercadopagoPreapprovalId;
+    const flowSubscriptionId = existing.flowSubscriptionId;
+
+    const subscription = await prisma.subscription.update({
+      where: { id: existing.id },
+      data: {
+        status: 'cancelled',
+        endDate: periodEnd,
+        currentPeriodEnd: periodEnd,
+        gracePeriodEndsAt: periodEnd,
+        mercadopagoPreapprovalId: null,
+        flowSubscriptionId: null,
+        // Mantener isActiveSubscription=true hasta que gracePeriodExpiryJob / self-correct corte el acceso
+      },
+      include: {
+        organization: {
+          select: {
+            id: true,
+            name: true,
+            trialEndsAt: true,
+            createdAt: true,
+            paymentProvider: true,
+            restaurants: { select: { name: true } },
+          },
+        },
+        plan: true,
+      },
+    });
+
+    const providerResults = { flow: null, mercadopago: null };
+
+    if (flowSubscriptionId) {
+      try {
+        const flowService = require('../services/flowService');
+        await flowService.cancelFlowSubscription(flowSubscriptionId, 1);
+        providerResults.flow = 'cancelled';
+        console.log('[Admin] Flow subscription cancelled at period end:', flowSubscriptionId);
+      } catch (err) {
+        providerResults.flow = 'error';
+        console.warn('[Admin] Could not cancel Flow subscription (continuing):', err?.message);
+      }
+    }
+
+    if (preapprovalId) {
+      try {
+        const mercadopagoService = require('../services/mercadopagoService');
+        await mercadopagoService.cancelSubscription(preapprovalId);
+        providerResults.mercadopago = 'cancelled';
+        console.log('[Admin] MP preapproval cancelled:', preapprovalId);
+      } catch (err) {
+        providerResults.mercadopago = 'error';
+        console.warn('[Admin] Could not cancel MP preapproval (continuing):', err?.message);
+      }
+    }
+
+    planService.invalidateCache(existing.organizationId);
+
+    res.json({
+      subscription,
+      accessUntil: periodEnd.toISOString(),
+      providerResults,
+      message: 'Suscripción cancelada. El restaurante mantiene acceso hasta el final del periodo actual.',
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
 router.patch('/subscriptions/:id', async (req, res, next) => {
   try {
     const { planId, status, endDate, isActiveSubscription } = req.body;
@@ -1391,13 +1486,15 @@ router.patch('/subscriptions/:id', async (req, res, next) => {
       }
     }
 
-    // When admin deactivates a subscription, cancel on MP immediately and set all dates to now
+    // Revocar acceso de inmediato (emergencia). Para cancelar cobros manteniendo el periodo, usar POST /cancel.
     if (isActiveSubscription === false) {
       const now = new Date();
       subData.status = 'cancelled_by_admin';
       subData.endDate = now;
       subData.gracePeriodEndsAt = now;
       subData.isActiveSubscription = false;
+      subData.mercadopagoPreapprovalId = null;
+      subData.flowSubscriptionId = null;
 
       if (existing.flowSubscriptionId) {
         try {

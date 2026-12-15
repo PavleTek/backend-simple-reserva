@@ -1,5 +1,9 @@
-/** Left → right / tier order: Básico, Profesional, Premium (not alphabetical by SKU). */
-const PLAN_DISPLAY_ORDER = ['plan-basico', 'plan-profesional', 'plan-premium'];
+/**
+ * Orden de tiers (no alfabético). plan-estandar va último: es el plan comercial
+ * actual, de mayor precio que los históricos, así que un cambio legacy → estandar
+ * se clasifica como upgrade y no al revés.
+ */
+const PLAN_DISPLAY_ORDER = ['plan-basico', 'plan-profesional', 'plan-premium', 'plan-estandar'];
 
 function sortPlansByDisplayOrder(plans) {
   if (!Array.isArray(plans)) return plans;

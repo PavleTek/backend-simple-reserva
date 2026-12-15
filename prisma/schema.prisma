@@ -1187,6 +1187,8 @@ model Plan {
   description              String?
   type                     String   @default("restaurant")
   isDefault                Boolean  @default(true)
+  /// Archivado: oculto del listado admin por defecto. Las suscripciones existentes lo siguen usando.
+  archived                 Boolean  @default(false)
 
   maxRestaurants           Int
   maxZonesPerRestaurant    Int?

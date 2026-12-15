@@ -67,6 +67,26 @@ const FALLBACK_CONFIG = {
     billingFrequency: 1,
     billingFrequencyType: 'months',
   },
+  'plan-estandar': {
+    productSKU: 'plan-estandar',
+    name: 'Estándar',
+    description: '1 local con agenda completa para tu operación diaria',
+    maxRestaurants: 1,
+    maxZonesPerRestaurant: 30,
+    maxTables: 300,
+    maxTeamMembers: 5,
+    whatsappFeatures: false,
+    googleReserveIntegration: true,
+    multipleMenu: true,
+    prioritySupport: false,
+    postVisitFeedback: true,
+    activitiesModule: false,
+    priceCLP: 39990,
+    priceUSD: 44.99,
+    priceEUR: 41.99,
+    billingFrequency: 1,
+    billingFrequencyType: 'months',
+  },
 };
 
 // In-memory cache: { productSKU: Plan } and { organizationId: { config } }
@@ -74,10 +94,15 @@ const planCache = new Map();
 const orgConfigCache = new Map();
 const CACHE_TTL_MS = 60 * 1000;
 
-const VALID_PLANS = ['plan-basico', 'plan-profesional', 'plan-premium'];
+/**
+ * Planes de catálogo conocidos. Básico/Profesional/Premium se mantienen por
+ * compatibilidad con suscripciones históricas (grandfathering); el único plan
+ * público y asignable hoy es plan-estandar.
+ */
+const VALID_PLANS = ['plan-estandar', 'plan-basico', 'plan-profesional', 'plan-premium'];
 
 /** Único plan asignable en registro público (sin código promocional). */
-const SIGNUP_DEFAULT_PLAN = 'plan-basico';
+const SIGNUP_DEFAULT_PLAN = 'plan-estandar';
 
 /**
  * Plan SKU para alta self-service. Ignora query/body del cliente salvo promo (validado aparte).
@@ -94,9 +119,11 @@ function resolveSignupPlanSKU(planFromClient) {
 }
 
 const UPGRADE_HINTS = {
-  'plan-basico': 'Actualiza a Profesional (hasta 3 locales) o Premium (hasta 20 locales) en Facturación.',
-  'plan-profesional': 'Actualiza a Premium (hasta 20 locales) en Facturación.',
-  'plan-premium': null, // no upgrade
+  // Planes históricos: se mantienen para clientes con grandfathering, sin oferta pública.
+  'plan-basico': null,
+  'plan-profesional': null,
+  'plan-premium': null,
+  'plan-estandar': 'Escríbenos si necesitas más locales o una configuración a medida.',
 };
 
 /**
@@ -317,7 +344,7 @@ async function canAddZone(restaurantId, includeTrial = true) {
   if (count >= maxZones) {
     return {
       allowed: false,
-      reason: `Tu plan permite hasta ${maxZones} zonas. Actualiza a Profesional para agregar más.`,
+      reason: `Tu plan permite hasta ${maxZones} zonas. Escríbenos si necesitas más.`,
       currentCount: count,
       maxZonesPerRestaurant: maxZones,
     };

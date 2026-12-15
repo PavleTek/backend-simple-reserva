@@ -28,26 +28,38 @@ This document explains how plans, subscriptions, and billing work across all rep
 
 Plans are stored in the `Plan` table in Postgres (managed by Prisma). The canonical configuration lives in the database, not hardcoded in the app — any price or limit change made by the admin in the Plans page takes effect immediately.
 
-Three default public plans ship via `prisma/seed.js` (`isDefault: true`). A fallback config in `planService.js` mirrors these for use when the DB is unreachable:
+The public catalog has **one plan: `plan-estandar`** (`isDefault: true`). The three historical tiers (`plan-basico`, `plan-profesional`, `plan-premium`) remain in the table with `isDefault: false` and `archived: true` so their existing subscriptions keep working (grandfathering). A fallback config in `planService.js` mirrors all four for use when the DB is unreachable:
 
-| Field | plan-basico | plan-profesional | plan-premium |
-|-------|-------------|------------------|--------------|
-| `name` | Básico | Profesional | Premium |
-| `maxRestaurants` | 1 | 3 | 20 |
-| `maxZonesPerRestaurant` | 3 | null (unlimited) | null |
-| `maxTables` | 15 | null | null |
-| `maxTeamMembers` | 2 | 5 | null |
-| `whatsappFeatures` | false | false | true |
-| `multipleMenu` | false | true | true |
-| `googleReserveIntegration` | false | true | true |
-| `prioritySupport` | false | false | true |
-| `priceCLP` | 9,990 | 14,990 | 39,990 |
-| `freeTrialLength` | 14 | 0 | 0 |
-| `freeTrialLengthUnit` | days | — | — |
-| `billingFrequency` | 1 | 1 | 1 |
-| `billingFrequencyType` | months | months | months |
-| `comingSoon` | false | false | false |
-| `comingSoonLabel` | null | null | null |
+| Field | plan-estandar (público) | plan-basico | plan-profesional | plan-premium |
+|-------|-------------------------|-------------|------------------|--------------|
+| `isDefault` | **true** | false | false | false |
+| `archived` | false | true | true | true |
+| `name` | Estándar | Básico | Profesional | Premium |
+| `maxRestaurants` | 1 | 1 | 3 | 20 |
+| `maxZonesPerRestaurant` | 30 | 3 | null (unlimited) | null (unlimited) |
+| `maxTables` | 300 | 15 | null | null |
+| `maxTeamMembers` | 5 | 2 | 5 | null |
+| `whatsappFeatures` | false | false | false | true |
+| `multipleMenu` | true | false | true | true |
+| `googleReserveIntegration` | true | false | true | true |
+| `prioritySupport` | false | false | false | true |
+| `postVisitFeedback` | true | false | true | true |
+| `activitiesModule` | false | false | false | true |
+| `priceCLP` | 39,990 | 9,990 | 14,990 | 39,990 |
+| `freeTrialLength` | 14 | 14 | 0 | 0 |
+| `freeTrialLengthUnit` | days | days | — | — |
+| `billingFrequency` | 1 | 1 | 1 | 1 |
+| `billingFrequencyType` | months | months | months | months |
+| `comingSoon` | false | false | false | false |
+| `comingSoonLabel` | null | null | null | null |
+
+`priceCLP` is **net**; 19% IVA is added at charge time (`mercadopagoService.js`, `flowService.js`), so `plan-estandar` charges ~$47.588 CLP.
+
+### Archived plans
+
+`archived = true` hides a plan from the admin Plans grid by default (the page has a "Mostrar archivados" toggle). It has **no effect on access**: any subscription whose `planId` points at an archived plan keeps its limits and features, which is how grandfathered Profesional customers are preserved. Archived plans are also kept out of the public catalog because `isDefault` is false.
+
+To retire a plan without touching its subscribers: set `isDefault = false` (off the landing and billing catalog) plus `archived = true` (off the admin grid). Never delete it if it has subscriptions.
 
 ### Coming soon plans
 
@@ -57,7 +69,7 @@ Setting `comingSoon = true` on any `Plan` row makes it visible but fully disable
 - **restaurant-front billing** (`BillingPage.tsx`): the plan card shows the badge and a disabled CTA; all action branches (Activar, Cambiar plan, Reactivar) are replaced.
 - **backend** (`billing.routes.js`, `authController.js`): any attempt to check out or register using a `comingSoon` plan is rejected with HTTP 400. Existing subscriptions already on that plan are unaffected.
 
-> **Note:** Only `plan-basico` includes a free trial. The other plans activate immediately on purchase.
+> **Note:** The 14-day public signup trial is computed by `trialPeriod.js` (14 calendar days, Chile timezone), not by `Plan.freeTrialLength`. `plan-estandar` also carries `freeTrialLength = 14` for display purposes.
 
 ---
 
@@ -79,7 +91,7 @@ Limits are enforced server-side in `planService.js` via dedicated check function
 | Flag | What it gates |
 |------|---------------|
 | `whatsappFeatures` | WhatsApp confirmation and reminder notifications via `notificationService.js` |
-| `multipleMenu` | Up to 3 menu items total (PDF + external links combined) in `menu.routes.js`; Básico allows 1 |
+| `multipleMenu` | Up to 3 menu items total (PDF + external links combined) in `menu.routes.js`; plans without the flag (for example `plan-basico`) allow 1 |
 | `googleReserveIntegration` | Stored on the plan; no additional server-side check in current code beyond data exposure |
 | `prioritySupport` | Stored on the plan; surfaced in billing UI, no additional server-side check |
 
@@ -142,7 +154,7 @@ Nothing else. No status checks, no date comparisons at query time.
 Registration
     │
     ▼
-Org created (planId = plan-basico, trialEndsAt = fin del día calendario +14 desde alta, zona Chile)
+Org created (planId = plan-estandar, trialEndsAt = fin del día calendario +14 desde alta, zona Chile)
 Subscription created (status = "trial", isActiveSubscription = true)
     │
     ├─ user pays via MercadoPago ──────────────────────────────────────┐
@@ -197,11 +209,11 @@ File: `backend-simple-reserva/src/controllers/authController.js`
 
 1. User created with role `restaurant_owner`.
 2. `RestaurantOrganization` created:
-   - `planId` = the chosen plan SKU from the registration form (defaults to `plan-basico`)
+   - `planId` = `SIGNUP_DEFAULT_PLAN` (`plan-estandar`). Any client-supplied SKU is ignored for security.
    - `trialEndsAt` = fin del día calendario a los 14 días desde el alta (`trialPeriod.js`, Chile); vence tras la medianoche de ese día
 3. First `Restaurant` created.
-4. `Subscription` created with `status = "trial"`, `isActiveSubscription = true` and `planId` = chosen plan.
-5. If the chosen plan has `freeTrialLength = 0` (Profesional, Premium), the registration response includes `requiresPayment: true` and the restaurant frontend redirects to `/billing?plan=<sku>` for immediate checkout.
+4. `Subscription` created with `status = "trial"`, `isActiveSubscription = true` and `planId` = `plan-estandar`.
+5. All public signups get the full 14-day trial; there is no `requiresPayment` branch for the public plan.
 
 ---
 
@@ -397,10 +409,31 @@ All via `backend-simple-reserva/src/routes/admin.routes.js` (requires `super_adm
 | Edit subscription | `PATCH /api/admin/subscriptions/:id` | Updates `status`, `endDate`, `planId`, and/or `isActiveSubscription`; if `planId` changes: cascades to `RestaurantOrganization.planId` in a transaction + invalidates cache; if `isActiveSubscription = false`: cancels MP preapproval, sets `status = 'cancelled_by_admin'`, sets `endDate` and `gracePeriodEndsAt` to now, and invalidates cache |
 | List plans | `GET /api/admin/plans` | All plans sorted by display order |
 | Create plan | `POST /api/admin/plans` | Creates a new `Plan` row; clears plan cache |
-| Edit plan | `PATCH /api/admin/plans/:id` | Updates plan config; clears plan cache. Includes `comingSoon` (boolean) and `comingSoonLabel` (string?) to mark a plan as visible-but-disabled across all frontends |
-| Delete plan | `DELETE /api/admin/plans/:id` | Only non-default plans; clears plan cache |
+| Edit plan | `PATCH /api/admin/plans/:id` | Updates plan config; clears plan cache. Includes `comingSoon` (boolean) and `comingSoonLabel` (string?) to mark a plan as visible-but-disabled across all frontends, and `archived` (boolean) to hide the plan from the admin grid by default |
+| Delete plan | `DELETE /api/admin/plans/:id` | Only non-default plans; clears plan cache. Never delete a plan that still has subscriptions — archive it instead |
 | Assign custom plan | `POST /api/admin/organizations/:orgId/assign-plan` | Sets `customPlanId` on the org; makes that plan available in billing UI |
 | Get custom plan | `GET /api/admin/organizations/:orgId/custom-plan` | Returns the org's custom plan if set |
+
+### Retiring a plan (single-plan rollout runbook)
+
+`plan-estandar` is the only public plan. The three historical tiers stay `archived: true`, `isDefault: false`, and keep serving their subscribers.
+
+Fresh databases get this state automatically:
+- `prisma/migrations/20261215143013_seed_plan_estandar/migration.sql` inserts `plan-estandar` (`ON CONFLICT DO NOTHING`) and un-defaults + archives the three legacy rows.
+- `prisma/seed.js` mirrors the same state for first-launch seeds.
+
+For existing production databases, verify after `prisma migrate deploy`:
+
+```sql
+SELECT "productSKU", "isDefault", "archived", "priceCLP"
+FROM "Plan" ORDER BY "productSKU";
+```
+
+Expected: `plan-estandar` is the only row with `isDefault = true`; `plan-basico`, `plan-profesional`, `plan-premium` are `isDefault = false` and `archived = true`.
+
+To hide an extra plan from the admin grid without touching billing, set `archived = true` from the Plans page ("Archivado" checkbox) or `PATCH /api/admin/plans/:id`.
+
+**Do not** edit `plan-profesional` price or limits during the rollout: `resolvePlanConfig` reads the live `Plan` row, so any edit changes the limits of grandfathered customers immediately. PSP charge amounts are snapshotted at subscription creation, so renewals keep their original amount either way.
 
 ---
 
@@ -489,7 +522,7 @@ All jobs are in `backend-simple-reserva/src/jobs/`:
 
 ## Referral program (Fase 1)
 
-B2B referral loop: organization A shares its **organization ID** as referral code. New org B registers with that code and receives **30 days of plan Profesional** trial. After B pays and stays active for `REFERRAL_MIN_ACTIVE_DAYS`, admin approves; A receives **ReferralCredit** (days) applied on next Mercado Pago checkout via delayed `start_date`.
+B2B referral loop: organization A shares its **organization ID** as referral code. New org B registers with that code and receives **30 days of the `plan-estandar`** trial (`REFERRAL_PLAN_SKU` in `referralService.js`). After B pays and stays active for `REFERRAL_MIN_ACTIVE_DAYS`, admin approves; A receives **ReferralCredit** (days) applied on next Mercado Pago checkout via delayed `start_date`.
 
 | Env | Default | Purpose |
 |-----|---------|---------|

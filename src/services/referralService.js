@@ -4,7 +4,7 @@ const prisma = require('../lib/prisma');
 const { ValidationError, NotFoundError } = require('../utils/errors');
 const { computeAccessEnd } = require('./promoCodeService');
 
-const REFERRAL_PLAN_SKU = 'plan-profesional';
+const REFERRAL_PLAN_SKU = 'plan-estandar';
 const INVALID_REFERRAL_MSG = 'Código de referido no válido.';
 
 const REFERRAL_STATUSES = {
