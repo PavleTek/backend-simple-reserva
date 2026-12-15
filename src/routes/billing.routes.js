@@ -462,7 +462,7 @@ router.get('/subscription', authenticateRestaurantRoles(ROLES_BILLING), async (r
     const canReactivate = capabilities.canReactivate;
 
     res.json({
-      plan: plan?.productSKU || 'plan-basico',
+      plan: plan?.productSKU || 'plan-estandar',
       status,
       trialEndsAt: org?.trialEndsAt?.toISOString() ?? null,
       cancelAtEndDate,
@@ -773,7 +773,7 @@ async function handleCollectionMethodUpdate(req, res, next) {
     if (!sub || sub.status !== 'active') {
       return res.status(400).json({ error: 'Activa un plan de pago antes de cambiar el método de cobro.' });
     }
-    const planSku = sub?.plan?.productSKU || 'plan-profesional';
+    const planSku = sub?.plan?.productSKU || 'plan-estandar';
 
     const result = await updateCollectionMethod({
       organizationId: restaurant.organizationId,
@@ -880,7 +880,7 @@ router.post('/billing/checkout', authenticateRestaurantRoles(['restaurant_owner'
     // Per-org lock: prevent concurrent checkouts from creating duplicate preapprovals
     return await withOrgBillingLock(organizationId, async () => {
 
-    const planSKU = req.body?.plan || 'plan-profesional';
+    const planSKU = req.body?.plan || 'plan-estandar';
     if (req.body?.when === 'end_of_trial') {
       return res.status(400).json({
         error: 'La activación en periodo de prueba es inmediata. Elige activar ahora.',

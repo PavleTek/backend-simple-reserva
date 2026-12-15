@@ -939,7 +939,7 @@ router.get('/plans', async (req, res, next) => {
 router.post('/plans', async (req, res, next) => {
   try {
     const allowed = [
-      'productSKU', 'name', 'description', 'type', 'isDefault',
+      'productSKU', 'name', 'description', 'type', 'isDefault', 'archived',
       'maxRestaurants', 'maxZonesPerRestaurant', 'maxTables', 'maxTeamMembers',
       'whatsappFeatures', 'googleReserveIntegration', 'multipleMenu', 'prioritySupport',
       'postVisitFeedback', 'activitiesModule',
@@ -985,7 +985,7 @@ router.patch('/plans/:id', async (req, res, next) => {
     if (!existing) throw new NotFoundError('Plan no encontrado');
 
     const allowed = [
-      'name', 'description', 'type', 'isDefault',
+      'name', 'description', 'type', 'isDefault', 'archived',
       'maxRestaurants', 'maxZonesPerRestaurant', 'maxTables', 'maxTeamMembers',
       'whatsappFeatures', 'googleReserveIntegration', 'multipleMenu', 'prioritySupport',
       'postVisitFeedback', 'activitiesModule',

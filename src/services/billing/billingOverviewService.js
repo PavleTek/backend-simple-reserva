@@ -310,7 +310,7 @@ async function getBillingOverview(organizationId, restaurantId) {
 
   return {
     plan: {
-      sku: plan?.productSKU ?? 'plan-basico',
+      sku: plan?.productSKU ?? 'plan-estandar',
       name: planConfig?.name ?? plan?.name ?? '—',
       priceCLP: price.base,
       priceWithIVA: price.withIva,

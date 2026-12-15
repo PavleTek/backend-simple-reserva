@@ -29,7 +29,7 @@ test('getReferralConfig returns sane defaults', () => {
 });
 
 test('referral constants', () => {
-  assert.equal(REFERRAL_PLAN_SKU, 'plan-profesional');
+  assert.equal(REFERRAL_PLAN_SKU, 'plan-estandar');
   assert.equal(INVALID_REFERRAL_MSG, 'Código de referido no válido.');
   assert.equal(REFERRAL_STATUSES.AWAITING_ADMIN_APPROVAL, 'awaiting_admin_approval');
 });
