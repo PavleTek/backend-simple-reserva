@@ -49,7 +49,7 @@ async function main() {
       maxTables: 300,
       maxTeamMembers: 5,
       whatsappFeatures: false,
-      googleReserveIntegration: true,
+      googleReserveIntegration: false,
       multipleMenu: true,
       priceCLP: 39990,
       priceUSD: 44.99,

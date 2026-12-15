@@ -76,7 +76,7 @@ const FALLBACK_CONFIG = {
     maxTables: 300,
     maxTeamMembers: 5,
     whatsappFeatures: false,
-    googleReserveIntegration: true,
+    googleReserveIntegration: false,
     multipleMenu: true,
     prioritySupport: false,
     postVisitFeedback: true,
