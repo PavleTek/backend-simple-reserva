@@ -41,7 +41,7 @@ The public catalog has **one plan: `plan-estandar`** (`isDefault: true`). The th
 | `maxTeamMembers` | 5 | 2 | 5 | null |
 | `whatsappFeatures` | false | false | false | true |
 | `multipleMenu` | true | false | true | true |
-| `googleReserveIntegration` | true | false | true | true |
+| `googleReserveIntegration` | false | false | true | true |
 | `prioritySupport` | false | false | false | true |
 | `postVisitFeedback` | true | false | true | true |
 | `activitiesModule` | false | false | false | true |
